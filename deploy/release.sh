@@ -10,7 +10,9 @@ stable=discord-voicebox-tts:stable
 
 docker image inspect "$image" >/dev/null
 docker compose --file "$incoming" config --quiet
-curl --fail --silent --show-error --max-time 5 http://127.0.0.1:17493/health >/dev/null
+if ! docker compose --file "$incoming" config --environment | grep -E '^TTS_COORDINATOR_PORT=[0-9]+$' >/dev/null; then
+  curl --fail --silent --show-error --max-time 5 http://127.0.0.1:17493/health >/dev/null
+fi
 
 previous_image=""
 if [ -f "$compose" ]; then

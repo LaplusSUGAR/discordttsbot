@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import {
@@ -11,8 +12,10 @@ import {
   entersState, joinVoiceChannel,
 } from '@discordjs/voice';
 import { openStore } from './store.js';
-import { speechSegments } from './language.js';
-import { UserError, qwenLanguages, voicebox } from './voicebox.js';
+import { speechSegments, spokenText } from './language.js';
+import { createCoordinator } from './coordinator.js';
+import { MAX_SAMPLES, UserError, discordSample } from './samples.js';
+import { qwenLanguages, voicebox } from './voicebox.js';
 
 const { DISCORD_TOKEN, DISCORD_GUILD_ID } = process.env;
 if (!DISCORD_TOKEN || !/^\d{17,20}$/.test(DISCORD_GUILD_ID ?? '')) {
@@ -28,19 +31,33 @@ const client = new Client({
     GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent,
   ],
 });
+const coordinatorPort = process.env.TTS_COORDINATOR_PORT;
+const coordinator = coordinatorPort && createCoordinator(store, {
+  async isMember(userId) {
+    const guild = client.guilds.cache.get(DISCORD_GUILD_ID);
+    return Boolean(await guild?.members.fetch({ user: userId, force: true }).catch(() => null));
+  },
+});
+if (coordinator && store.allProfiles().some(({ voiceId }) => !store.sampleCount(voiceId))) {
+  throw new Error('Import the existing Voicebox samples into the bot database before enabling the coordinator.');
+}
 
 const command = new SlashCommandBuilder().setName('tts').setDescription('통화방 맞춤 음성 읽기')
   .addSubcommand((sub) => sub.setName('join').setDescription('내 음성 채널에서 채팅 읽기 시작'))
   .addSubcommand((sub) => sub.setName('leave').setDescription('채팅 읽기를 끝내고 음성 채널에서 나가기'))
-  .addSubcommand((sub) => sub.setName('register').setDescription('동의를 받은 음성 샘플로 프로필 등록 또는 교체')
+  .addSubcommand((sub) => sub.setName('register').setDescription('동의를 받은 음성 샘플 등록 또는 추가 (최대 3개)')
     .addAttachmentOption((opt) => opt.setName('sample').setDescription('음성 샘플 파일').setRequired(true))
     .addStringOption((opt) => opt.setName('transcript').setDescription('샘플에서 실제로 말한 내용')
       .setMaxLength(1000).setRequired(true))
-    .addUserOption((opt) => opt.setName('member').setDescription('등록 대상 멤버 (관리자용)')))
+    .addUserOption((opt) => opt.setName('member').setDescription('등록 대상 멤버 (관리자용)'))
+    .addBooleanOption((opt) => opt.setName('replace').setDescription('기존 샘플 전체를 새 녹음 하나로 교체')))
   .addSubcommand((sub) => sub.setName('share').setDescription('다른 멤버에게 내 목소리 사용 허용')
     .addBooleanOption((opt) => opt.setName('enabled').setDescription('공유 여부').setRequired(true)))
   .addSubcommand((sub) => sub.setName('voice').setDescription('읽기에 사용할 목소리 선택')
     .addUserOption((opt) => opt.setName('speaker').setDescription('비워 두면 내 목소리')));
+if (coordinator) {
+  command.addSubcommand((sub) => sub.setName('worker').setDescription('내 PC를 연결할 비공개 합성 키 발급 또는 재발급'));
+}
 
 let session;
 const registering = new Set();
@@ -109,10 +126,31 @@ async function register(interaction, isAdmin) {
   let nextId;
   try {
     const previous = store.getProfile(member.id);
+    const replace = interaction.options.getBoolean('replace') ?? false;
+    const appending = previous && !replace;
+    let count = 0;
+    if (appending) {
+      count = coordinator ? store.sampleCount(previous.voiceId) : (await api.listSamples(previous.voiceId)).length;
+      if (count >= MAX_SAMPLES) throw new UserError('음성 샘플은 최대 3개까지 등록할 수 있습니다.');
+    }
+    const sample = await discordSample(interaction.options.getAttachment('sample', true), transcript);
+    if (appending) {
+      if (coordinator) {
+        if (!store.appendRecording(previous.voiceId, sample)) {
+          throw new UserError('음성 샘플은 최대 3개까지 등록할 수 있습니다.');
+        }
+      } else {
+        await api.addSample(previous.voiceId, sample);
+      }
+      return `음성 샘플을 추가했습니다. 현재 ${count + 1}/${MAX_SAMPLES}개입니다.`;
+    }
+    if (coordinator) {
+      store.replaceRecordings(member.id, randomUUID(), [sample]);
+      return '맞춤 음성을 저장했습니다. 현재 1/3개입니다.';
+    }
     nextId = await api.createProfile(
       `Discord ${member.id} ${randomUUID()}`,
-      interaction.options.getAttachment('sample', true),
-      transcript,
+      [sample],
     );
     store.setProfile(member.id, nextId);
     if (previous) await api.deleteProfile(previous.voiceId).catch(() => {
@@ -124,7 +162,7 @@ async function register(interaction, isAdmin) {
   } finally {
     registering.delete(member.id);
   }
-  return '맞춤 음성을 저장했습니다.';
+  return '맞춤 음성을 저장했습니다. 현재 1/3개입니다.';
 }
 
 async function handleCommand(interaction) {
@@ -149,6 +187,10 @@ async function handleCommand(interaction) {
         break;
       case 'register':
         result = await register(interaction, isAdmin);
+        break;
+      case 'worker':
+        if (!coordinator) throw new UserError('현재는 로컬 실행 모드입니다.');
+        result = `합성 PC 키입니다. 본인 PC의 .env.worker에만 저장하세요. 재발급하면 이전 키는 만료됩니다.\n\`${coordinator.issueCredential(interaction.user.id)}\``;
         break;
       case 'share': {
         const enabled = interaction.options.getBoolean('enabled', true);
@@ -186,7 +228,9 @@ async function speak(message, text, current, profileId) {
   const utterance = new AbortController();
   const signal = AbortSignal.any([current.abort.signal, utterance.signal]);
   // Attach the rejection handler immediately because generation overlaps playback.
-  const generate = (segment) => api.generate(profileId, segment, signal).then(
+  const generate = (segment) => (coordinator ?? api).generate(
+    profileId, segment, AbortSignal.any([signal, AbortSignal.timeout(100_000)]),
+  ).then(
     (wav) => ({ wav }), (error) => ({ error }),
   );
   let ready = generate(segments[0]);
@@ -233,8 +277,16 @@ client.once(Events.ClientReady, async () => {
   try {
     const guild = await client.guilds.fetch(DISCORD_GUILD_ID);
     await guild.commands.create(command.toJSON());
+    if (coordinator) {
+      const port = Number(coordinatorPort);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid TTS_COORDINATOR_PORT.');
+      coordinator.server.listen(port, '127.0.0.1');
+      await once(coordinator.server, 'listening');
+      console.log('Synthesis coordinator is ready.');
+    } else {
+      void api.preload().catch((error) => console.warn('Qwen3-TTS preload failed:', error.message));
+    }
     console.log('Discord TTS is ready.');
-    void api.preload().catch((error) => console.warn('Qwen3-TTS preload failed:', error.message));
   } catch (error) {
     console.error('Could not register Discord command:', error.message);
     client.destroy();
@@ -255,7 +307,7 @@ client.on(Events.MessageCreate, (message) => {
       message.channelId !== current.channelId ||
       message.guild.voiceStates.cache.get(message.author.id)?.channelId !== current.channelId) return;
 
-  const text = message.cleanContent.trim().replace(/https?:\/\/\S+/gi, '').trim();
+  const text = spokenText(message.content);
   if (!text) return;
   if (text.length > 300 || current.queue.length >= 15 || !voiceFor(message, current)) {
     void message.react('⚠️').catch(() => {});
@@ -270,5 +322,6 @@ process.once('SIGINT', shutdown);
 function shutdown() {
   stopSession();
   client.destroy();
+  coordinator?.server.close();
 }
 await client.login(DISCORD_TOKEN);

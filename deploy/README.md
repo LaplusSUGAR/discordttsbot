@@ -2,6 +2,8 @@
 
 GitHub Actions에서 코드를 검사하고 봇 이미지를 빌드합니다. 배포가 켜져 있으면 `main`에서 검사가 성공한 후 SSH로 이미지를 Linux 서버에 전송합니다. 서버에서는 Docker가 Discord 봇을, systemd가 Voicebox 백엔드를 관리합니다.
 
+아래 절차는 서버 한 대에서 봇과 Voicebox를 함께 운영하는 방식입니다. 멤버 PC 교대 운영에는 [공용 봇과 멤버 PC 연결](member-workers.md)을 사용하세요.
+
 ## 서버 준비
 
 - x86-64 Linux 서버, Docker Engine과 Compose 플러그인, Python 3.12, Git, Just, FFmpeg, libsndfile, curl, SSH가 필요합니다. 음성 연결에는 Discord로 나가는 HTTPS·WebSocket과 UDP 통신이 필요합니다.

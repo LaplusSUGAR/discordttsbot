@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { speechSegments } from '../src/language.js';
+import { speechSegments, spokenText } from '../src/language.js';
+import { discordSample } from '../src/samples.js';
 import { openStore } from '../src/store.js';
 import { qwenLanguages, voicebox } from '../src/voicebox.js';
 
@@ -29,7 +30,7 @@ test('voice choice enforces sharing and follows profile updates', (t) => {
 test('Voicebox v0.7.1 accepts a profile sample and returns WAV from its streaming route', async () => {
   const seen = [];
   const recording = 'https://cdn.discordapp.com/attachments/test/clip.wav';
-  const api = voicebox('http://voicebox.internal', async (url, options) => {
+  const fetchRequest = async (url, options) => {
     seen.push([new URL(url), options]);
     switch (new URL(url).pathname) {
       case '/attachments/test/clip.wav':
@@ -45,9 +46,11 @@ test('Voicebox v0.7.1 accepts a profile sample and returns WAV from its streamin
       default:
         throw new Error(`Unexpected URL: ${url}`);
     }
-  });
+  };
+  const api = voicebox('http://voicebox.internal', fetchRequest);
 
-  const profile = await api.createProfile('Friend', { name: 'clip.wav', size: 8, url: recording }, '안녕하세요');
+  const sample = await discordSample({ name: 'clip.wav', size: 8, url: recording }, '안녕하세요', fetchRequest);
+  const profile = await api.createProfile('Friend', [sample]);
   const audio = await api.generate(profile, { text: 'Good evening', language: 'en' }, new AbortController().signal);
   await api.preload();
   assert.equal(audio.toString(), 'fake WAV');
@@ -64,18 +67,20 @@ test('Voicebox v0.7.1 accepts a profile sample and returns WAV from its streamin
 
 test('a failed upload removes the incomplete Voicebox profile', async () => {
   const calls = [];
-  const api = voicebox('http://voicebox.internal', async (url, options) => {
+  const fetchRequest = async (url, options) => {
     const path = new URL(url).pathname;
     calls.push([options.method, path]);
     if (path === '/sample.wav') return new Response('sample');
     if (path === '/profiles') return Response.json({ id: 'incomplete' });
     if (options.method === 'DELETE') return Response.json({});
     return new Response(null, { status: 400 });
-  });
+  };
+  const api = voicebox('http://voicebox.internal', fetchRequest);
 
-  await assert.rejects(api.createProfile('Friend', {
+  const sample = await discordSample({
     name: 'sample.wav', size: 6, url: 'https://cdn.discordapp.com/sample.wav',
-  }, '안녕하세요'), /HTTP 400/);
+  }, '안녕하세요', fetchRequest);
+  await assert.rejects(api.createProfile('Friend', [sample]), /HTTP 400/);
   assert.deepEqual(calls.at(-1), ['DELETE', '/profiles/incomplete']);
 });
 
@@ -98,4 +103,22 @@ test('Qwen only receives speech segments in its supported languages', () => {
   assert.deepEqual(segments.filter(({ language }) => qwenLanguages.has(language)), [
     { text: '안녕하세요!', language: 'ko' },
   ]);
+});
+
+test('only speak meaningful chat content', () => {
+  assert.equal(spokenText('안녕 <:wave:1234> <a:dance:5678> 👨‍👩‍👧‍👦 🇰🇷 https://example.com 잘 지내?'), '안녕 잘 지내?');
+  assert.equal(spokenText('<:wave:1234> 👍🏽 https://example.com <@1234>'), '');
+  assert.equal(spokenText('[안내](https://example.com) 3명'), '안내 3명');
+});
+
+test('Han-only text defaults to Japanese while Hangul keeps Korean', () => {
+  assert.equal(speechSegments('東京都中央区新宿駅周辺')[0].language, 'ja');
+  assert.equal(speechSegments('新宿駅에 갑니다.')[0].language, 'ko');
+});
+
+test('adjacent short period sentences are synthesized in one same-language request', () => {
+  assert.deepEqual(speechSegments('안녕하세요. 곧 갑니다.'), [
+    { text: '안녕하세요. 곧 갑니다.', language: 'ko' },
+  ]);
+  assert.deepEqual(speechSegments('안녕하세요. How are you today?').map(({ language }) => language), ['ko', 'en']);
 });

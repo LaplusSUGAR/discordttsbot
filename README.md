@@ -28,14 +28,15 @@ docker run -d --name discord-voicebox-tts --restart unless-stopped \
   -v discord-tts-data:/app/data discord-voicebox-tts
 ```
 
-봇의 SQLite 볼륨과 Voicebox의 프로필 데이터를 함께 보존하세요. 24시간 운영과 자동 배포에는 [Linux 서버 배포 안내](deploy/README.md)를 사용하세요.
+봇의 SQLite 볼륨과 Voicebox의 프로필 데이터를 함께 보존하세요. 멤버 PC가 교대로 합성하도록 전환하려면 [공용 봇과 멤버 PC 연결](deploy/member-workers.md)을 따르세요.
 
 ## Discord에서 사용
 
 | 명령 | 동작 |
 | --- | --- |
-| `/tts register sample transcript` | 자신의 샘플을 등록하거나 교체합니다. 샘플에서 실제로 읽은 문장을 입력합니다. |
-| `/tts register sample transcript member` | 관리자가 해당 멤버의 동의를 받은 샘플을 등록하거나 교체합니다. |
+| `/tts register sample transcript` | 자신의 샘플을 등록합니다. 이미 등록한 샘플이 있으면 3개까지 추가합니다. 샘플에서 실제로 읽은 문장을 입력합니다. |
+| `/tts register sample transcript member` | 관리자가 해당 멤버의 동의를 받은 샘플을 등록하거나 추가합니다. |
+| `/tts register sample transcript replace:True` | 기존 샘플을 새 녹음 하나로 교체합니다. |
 | `/tts share enabled` | 내 음성을 다른 멤버에게 공유하거나 공유를 끕니다. 관리자는 어느 쪽이든 선택할 수 있습니다. |
 | `/tts voice speaker` | 사용할 멤버의 음성을 선택합니다. 자신의 음성으로 돌아가려면 `speaker`를 비웁니다. |
 | `/tts join` | 내가 있는 음성 채널로 봇을 초대합니다. 그 통화방에 딸린 채팅의 메시지를 읽습니다. |
@@ -43,6 +44,6 @@ docker run -d --name discord-voicebox-tts --restart unless-stopped \
 
 봇과 작성자가 같은 음성 채널에 있을 때 최대 300자의 메시지를 접수 순서대로 읽습니다. 선택한 음성의 공유 권한을 잃으면 등록된 본인 음성으로 돌아갑니다. 음성 미등록, 대기열 초과, 길이 초과 또는 재생 오류에는 메시지에 ⚠️를 표시합니다.
 
-메시지의 언어는 문장 단위로 감지합니다. 한 문장에 여러 언어가 섞이면 한 언어를 선택해 읽으며, 짧거나 모호한 문장은 문자와 메시지 문맥을 사용해 판단합니다. 문장 하나의 음성이 준비되면 바로 재생하고, 재생 중 다음 구간을 생성합니다. Voicebox v0.7.1은 요청한 구간의 합성을 마친 뒤 WAV를 전송하므로 첫 소리까지의 시간은 서버의 추론 속도에 따라 달라집니다.
+메시지의 언어는 문장 단위로 감지하고, 한자만 있는 모호한 문장은 일본어로 읽습니다. 이모트, 일반 이모지, URL은 읽는 내용에서 뺍니다. 마침표로 분리된 짧은 같은 언어 문장은 합성 요청 하나로 묶어, 문장 사이에 다음 합성 요청을 기다리는 시간을 줄입니다. Voicebox v0.7.1은 요청한 구간의 합성을 마친 뒤 WAV를 전송하므로 첫 소리까지의 시간은 서버의 추론 속도에 따라 달라집니다.
 
 Qwen3-TTS는 한국어, 영어, 일본어, 중국어, 독일어, 프랑스어, 러시아어, 포르투갈어, 스페인어, 이탈리아어를 지원합니다. 지원 범위 밖의 언어로 감지된 문장은 건너뛰고 메시지에 ⚠️를 표시합니다. [Qwen3-TTS 공식 문서](https://github.com/QwenLM/Qwen3-TTS)

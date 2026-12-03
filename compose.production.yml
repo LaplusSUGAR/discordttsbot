@@ -8,6 +8,7 @@ services:
       DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in the server .env file}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:?Set DISCORD_GUILD_ID in the server .env file}
       VOICEBOX_URL: ${VOICEBOX_URL:-http://127.0.0.1:17493}
+      TTS_COORDINATOR_PORT: ${TTS_COORDINATOR_PORT:-}
       DATA_DIR: /app/data
     volumes:
       - bot-data:/app/data

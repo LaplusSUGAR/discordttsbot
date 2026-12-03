@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/bot.js",
+    "worker": "node --env-file-if-exists=.env.worker src/worker.js",
+    "import-voices": "node --env-file-if-exists=.env scripts/import-local-voices.js",
     "test": "node --test"
   },
   "dependencies": {

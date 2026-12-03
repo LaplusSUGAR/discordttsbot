@@ -20,6 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check src/bot.js
+      - run: node --check src/worker.js
       - run: npm test
       - run: bash -n deploy/release.sh
       - run: docker compose --file compose.production.yml config --quiet
