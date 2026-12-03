@@ -1,5 +1,8 @@
 export class UserError extends Error {}
 
+const modelSize = '1.7B';
+export const qwenLanguages = new Set(['zh', 'en', 'ja', 'ko', 'de', 'fr', 'ru', 'pt', 'es', 'it']);
+
 export function voicebox(baseUrl, fetchRequest = fetch) {
   async function request(path, options = {}) {
     const response = await fetchRequest(new URL(path, baseUrl), {
@@ -23,7 +26,7 @@ export function voicebox(baseUrl, fetchRequest = fetch) {
 
   return {
     async preload() {
-      await postJson('/models/load', { model_name: 'chatterbox-tts' }, AbortSignal.timeout(300_000));
+      await postJson('/models/load', { model_name: 'qwen-tts-1.7B' }, AbortSignal.timeout(300_000));
     },
     async createProfile(label, attachment, transcript) {
       const suffix = attachment.name.match(/\.(wav|mp3|m4a|ogg|flac|aac|webm|opus)$/i)?.[0];
@@ -40,7 +43,7 @@ export function voicebox(baseUrl, fetchRequest = fetch) {
       const sample = await source.blob();
       if (!sample.size || sample.size > maxBytes) throw new UserError('음성 파일의 크기를 확인해 주세요.');
       const profile = await (await postJson('/profiles', {
-        name: label, language: 'ko', default_engine: 'chatterbox',
+        name: label, language: 'ko', default_engine: 'qwen',
       })).json();
       if (typeof profile.id !== 'string' || !profile.id) throw new Error('Voicebox did not return a profile ID');
       const body = new FormData();
@@ -62,7 +65,8 @@ export function voicebox(baseUrl, fetchRequest = fetch) {
       const response = await postJson('/generate/stream', {
         profile_id: profileId,
         language,
-        engine: 'chatterbox',
+        engine: 'qwen',
+        model_size: modelSize,
         text,
       }, signal);
       if (!response.headers.get('content-type')?.startsWith('audio/wav')) {

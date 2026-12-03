@@ -1,0 +1,19 @@
+[Unit]
+Description=Voicebox API for Discord TTS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=voicebox
+WorkingDirectory=/opt/voicebox
+StateDirectory=discordttsbot-voicebox
+Environment=HOME=/var/lib/discordttsbot-voicebox
+Environment=VOICEBOX_MODELS_DIR=/var/lib/discordttsbot-voicebox/models
+Environment=NUMBA_CACHE_DIR=/var/lib/discordttsbot-voicebox/numba
+ExecStart=/opt/voicebox/backend/venv/bin/python -m backend.main --host 127.0.0.1 --port 17493 --data-dir /var/lib/discordttsbot-voicebox/data
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

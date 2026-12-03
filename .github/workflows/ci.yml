@@ -21,4 +21,17 @@ jobs:
       - run: npm ci
       - run: node --check src/bot.js
       - run: npm test
+      - run: bash -n deploy/release.sh
+      - run: docker compose --file compose.production.yml config --quiet
+        env:
+          DISCORD_TOKEN: ci-placeholder
+          DISCORD_GUILD_ID: '123456789012345678'
       - run: docker build -t discord-voicebox-tts:ci .
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

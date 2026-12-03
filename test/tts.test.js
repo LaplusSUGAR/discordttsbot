@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { speechSegments } from '../src/language.js';
 import { openStore } from '../src/store.js';
-import { voicebox } from '../src/voicebox.js';
+import { qwenLanguages, voicebox } from '../src/voicebox.js';
 
 test('voice choice enforces sharing and follows profile updates', (t) => {
   const store = openStore(':memory:');
@@ -52,14 +52,14 @@ test('Voicebox v0.7.1 accepts a profile sample and returns WAV from its streamin
   await api.preload();
   assert.equal(audio.toString(), 'fake WAV');
   assert.deepEqual(JSON.parse(seen[1][1].body), {
-    name: 'Friend', language: 'ko', default_engine: 'chatterbox',
+    name: 'Friend', language: 'ko', default_engine: 'qwen',
   });
   assert.equal(seen[2][1].body.get('reference_text'), '안녕하세요');
   assert.equal(seen[2][1].body.get('file').name, 'sample.wav');
   assert.deepEqual(JSON.parse(seen[3][1].body), {
-    profile_id: 'test-id', language: 'en', engine: 'chatterbox', text: 'Good evening',
+    profile_id: 'test-id', language: 'en', engine: 'qwen', model_size: '1.7B', text: 'Good evening',
   });
-  assert.deepEqual(JSON.parse(seen[4][1].body), { model_name: 'chatterbox-tts' });
+  assert.deepEqual(JSON.parse(seen[4][1].body), { model_name: 'qwen-tts-1.7B' });
 });
 
 test('a failed upload removes the incomplete Voicebox profile', async () => {
@@ -90,4 +90,12 @@ test('a long sentence is split into ordered segments that keep the detected lang
   assert.ok(segments.length > 1);
   assert.ok(segments.every((segment) => segment.language === 'ko' && segment.text.length <= 100));
   assert.equal(segments.map((segment) => segment.text).join(' '), text);
+});
+
+test('Qwen only receives speech segments in its supported languages', () => {
+  const segments = speechSegments('안녕하세요! مرحبا!');
+  assert.deepEqual(segments.map(({ language }) => language), ['ko', 'ar']);
+  assert.deepEqual(segments.filter(({ language }) => qwenLanguages.has(language)), [
+    { text: '안녕하세요!', language: 'ko' },
+  ]);
 });

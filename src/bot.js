@@ -12,7 +12,7 @@ import {
 } from '@discordjs/voice';
 import { openStore } from './store.js';
 import { speechSegments } from './language.js';
-import { UserError, voicebox } from './voicebox.js';
+import { UserError, qwenLanguages, voicebox } from './voicebox.js';
 
 const { DISCORD_TOKEN, DISCORD_GUILD_ID } = process.env;
 if (!DISCORD_TOKEN || !/^\d{17,20}$/.test(DISCORD_GUILD_ID ?? '')) {
@@ -179,7 +179,9 @@ function voiceFor(message, current) {
 }
 
 async function speak(message, text, current, profileId) {
-  const segments = speechSegments(text);
+  const detected = speechSegments(text);
+  const segments = detected.filter(({ language }) => qwenLanguages.has(language));
+  if (segments.length !== detected.length) void message.react('⚠️').catch(() => {});
   if (!segments.length) return;
   const utterance = new AbortController();
   const signal = AbortSignal.any([current.abort.signal, utterance.signal]);
@@ -232,7 +234,7 @@ client.once(Events.ClientReady, async () => {
     const guild = await client.guilds.fetch(DISCORD_GUILD_ID);
     await guild.commands.create(command.toJSON());
     console.log('Discord TTS is ready.');
-    void api.preload().catch((error) => console.warn('Chatterbox preload failed:', error.message));
+    void api.preload().catch((error) => console.warn('Qwen3-TTS preload failed:', error.message));
   } catch (error) {
     console.error('Could not register Discord command:', error.message);
     client.destroy();
